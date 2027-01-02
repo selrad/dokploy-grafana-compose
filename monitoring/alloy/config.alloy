@@ -65,6 +65,47 @@ prometheus.scrape "marketplace_prod" {
   forward_to      = [prometheus.remote_write.mimir.receiver]
 }
 
+// Uptime check of Selrad Planner production through its public domain (DNS, proxy, certificate, frontend)  ->  Mimir
+// Its backend is probed on its own server, as job selrad-planner-prod-health.
+prometheus.exporter.blackbox "planner_prod" {
+  config = "{ modules: { https: { prober: http, timeout: 10s, http: { preferred_ip_protocol: ip4, fail_if_not_ssl: true } } } }"
+
+  target {
+    name    = "site"
+    address = "https://planner.selrad.org/login"
+    module  = "https"
+    labels  = { "probe" = "site" }
+  }
+}
+
+discovery.relabel "planner_prod" {
+  targets = prometheus.exporter.blackbox.planner_prod.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "selrad-planner-prod-site"
+  }
+  rule {
+    target_label = "instance"
+    replacement  = "selrad-planner-prod-site"
+  }
+  rule {
+    target_label = "app"
+    replacement  = "selrad-planner"
+  }
+  rule {
+    target_label = "environment"
+    replacement  = "production"
+  }
+}
+
+prometheus.scrape "planner_prod" {
+  targets         = discovery.relabel.planner_prod.output
+  scrape_interval = "30s"
+  scrape_timeout  = "15s"
+  forward_to      = [prometheus.remote_write.mimir.receiver]
+}
+
 // Logs: Loki push API  ->  Loki
 loki.source.api "logs_ingest" {
   http {
